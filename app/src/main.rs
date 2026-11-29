@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::Wry;
-use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
@@ -22,6 +21,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 
+mod autostart;
 mod drag;
 mod front;
 mod schedule;
@@ -1061,7 +1061,6 @@ fn main() {
         })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -1110,12 +1109,14 @@ fn main() {
                 })
                 .map(|(id, name)| CheckMenuItem::with_id(app, format!("mod:{id}"), name, true, *id != "opms", None::<&str>))
                 .collect::<tauri::Result<Vec<_>>>()?;
-            let autostart = CheckMenuItem::with_id(app, "autostart", "Windows 시작할 때 켜기", true, app.autolaunch().is_enabled().unwrap_or(false), None::<&str>)?;
+            let auto_file = dir.join("autostart.txt");
+            autostart::keep(&auto_file);
+            let auto_item = CheckMenuItem::with_id(app, "autostart", "Windows 시작할 때 켜기", true, autostart::is_on(), None::<&str>)?;
             let reindex = MenuItem::with_id(app, "reindex", "파일 목록 새로 만들기", true, None::<&str>)?;
             let update = MenuItem::with_id(app, "update", format!("업데이트 확인… (v{})", env!("CARGO_PKG_VERSION")), true, None::<&str>)?;
             let sep = || PredefinedMenuItem::separator(app);
             let feats = Submenu::with_items(app, "기능", true, &mods.iter().map(|m| m as &dyn tauri::menu::IsMenuItem<Wry>).collect::<Vec<_>>())?;
-            let settings = Submenu::with_items(app, "설정", true, &[&hotkey_item, &feats, &sep()?, &autostart, &reindex, &sep()?, &update])?;
+            let settings = Submenu::with_items(app, "설정", true, &[&hotkey_item, &feats, &sep()?, &auto_item, &reindex, &sep()?, &update])?;
             let quit = MenuItem::with_id(app, "quit", "끝내기", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &sep()?, &settings, &sep()?, &quit])?;
             app.manage(TrayMenu { open, update, hotkey: hotkey_item, mods });
@@ -1141,11 +1142,11 @@ fn main() {
                     "open" => show_main(app),
                     "hotkey" => open_hotkey(app),
                     "autostart" => {
-                        let al = app.autolaunch();
-                        let on = autostart.is_checked().unwrap_or(false); // 누르면 체크가 먼저 바뀌어 온다
-                        if (if on { al.enable() } else { al.disable() }).is_err() {
-                            let _ = autostart.set_checked(al.is_enabled().unwrap_or(false));
+                        let on = auto_item.is_checked().unwrap_or(false); // 누르면 체크가 먼저 바뀌어 온다
+                        if let Err(e) = autostart::set(&auto_file, on) {
+                            eprintln!("자동 실행을 바꾸지 못했어요: {e}");
                         }
+                        let _ = auto_item.set_checked(autostart::is_on()); // 바꾸지 못했어도 체크는 실제대로
                     }
                     "reindex" => {
                         let idx = app.state::<Arc<Index>>();

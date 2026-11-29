@@ -15,7 +15,6 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-clipboard-manager = "2"
-tauri-plugin-autostart = "2"
 tauri-plugin-updater = "2"
 # OPMS 저절로 찾기 — MagicSystem 과 같은 코어 (찾기 규칙 · SQL · 서버와 주고받기 · 설정)
 magicsystem-core = { git = "https://github.com/lmg6983-dotcom/MagicSystem", rev = "692d6c528ea206c4e2f054c290246228f7f7dc37", features = ["client"] }
@@ -31,6 +30,8 @@ png = "0.18"
 
 # 여는 단축키를 저수준 키보드 훅으로 (keyhook.rs), 창을 앞으로 올리기 (front.rs) — 전역 단축키 플러그인이 이미 쓰는 판
 [target.'cfg(windows)'.dependencies]
+# Windows 시작할 때 켜기 (autostart.rs, HKCU Run) — 이미 쓰는 판
+windows-registry = "0.6"
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
 # 숨은 창의 WebView2 메모리 낮추기 · 그리기 멈추기 (webview.rs) — wry 가 쓰는 판 그대로
 webview2-com = "0.39"
