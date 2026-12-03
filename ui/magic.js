@@ -236,6 +236,10 @@ function row(r, index, query) {
     const b = el('button', 'act-btn');
     b.type = 'button';
     b.tabIndex = -1;
+    // 고른 단추는 처음부터 칠해 둔다 — 칠 때마다 줄을 새로 그리는데, 그린 뒤에 칠하면 노란 단추가 색 바뀜으로 깜박였다
+    const on = index === selected && k === activeAct;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
     b.title = a.key ? `${a.label} (${a.key})` : a.label;
     b.setAttribute('aria-label', a.label);
     b.append(actionIcon(r, a));
