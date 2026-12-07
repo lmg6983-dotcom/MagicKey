@@ -942,6 +942,21 @@ fn open_web(app: AppHandle, kind: String, site: String, text: String) -> Result<
     Ok(if paste { format!("{name}를 열었어요. 질문을 복사해 두었으니 Ctrl+V 로 붙여 넣어요") } else { String::new() })
 }
 
+/// 한글 입력기 되살리기 (magic.js): 키를 쳤는데 조합이 시작되지 않았다 — 웹뷰의 입력기 연결이 깨진 것 (tauri-apps/wry#1908).
+///   창(웹뷰의 부모)에 포커스를 돌려 주면 WM_SETFOCUS 로 웹뷰가 포커스를 다시 받으며(patches/wry, 활성화 뒤로 미룸) 연결을 새로 맺는다
+#[tauri::command]
+fn ime_refocus(window: tauri::WebviewWindow) {
+    #[cfg(windows)]
+    if let Ok(h) = window.hwnd() {
+        let host = h.0 as isize;
+        let _ = window.with_webview(move |_| unsafe {
+            windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(host as windows_sys::Win32::Foundation::HWND);
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
 #[tauri::command]
 fn hide(app: AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -1019,6 +1034,7 @@ fn show_main(app: &AppHandle) {
     let Some(w) = app.get_webview_window("main") else { return };
     ACTIVE.store(false, Ordering::SeqCst);
     webview::showing(&w);
+    let was_front = w.is_visible().unwrap_or(false) && is_front(&w);
     let _ = w.show();
     #[cfg(windows)]
     {
@@ -1030,8 +1046,10 @@ fn show_main(app: &AppHandle) {
     let _ = w.set_focus();
     let front = is_front(&w);
     ACTIVE.store(front, Ordering::SeqCst);
-    // 창이 이미 앞에 있었으면 포커스가 웹뷰로 넘어가지 않을 수 있다 — 바로 글을 칠 수 있게 웹뷰에 준다
-    if cfg!(windows) && front {
+    // 창이 이미 앞에 있었으면 포커스가 웹뷰로 넘어가지 않을 수 있다 — 바로 글을 칠 수 있게 웹뷰에 준다.
+    //   방금 앞으로 가져온 창에는 하지 않는다: 활성화가 끝나기 전에 웹뷰로 포커스를 옮기면(MoveFocus) WebView2 의 입력기 연결이 깨져
+    //   한글 조합 창이 입력칸과 떨어져 화면 왼쪽 위에 떴다 (tauri-apps/wry#1908). 그때는 활성화가 보낸 WM_SETFOCUS 로 웹뷰가 받는다
+    if cfg!(windows) && front && was_front {
         let _ = AsRef::<tauri::Webview>::as_ref(&w).set_focus();
     }
     let _ = w.emit("magic:show", ());
@@ -1193,7 +1211,7 @@ fn main() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![query, init, set_hotkey, hotkey_open, hotkey_state, hotkey_info, hotkey_record, open_all, finder_query, search_all, file_stats, sync_modules, open_memo, new_memo, new_schedule, copy_memo, open_opms, opms_auto, act, drag_out, copy, open_web, hide, update_state, update_check, update_install, update_later, update_page])
+        .invoke_handler(tauri::generate_handler![query, init, set_hotkey, hotkey_open, hotkey_state, hotkey_info, hotkey_record, open_all, finder_query, search_all, file_stats, sync_modules, open_memo, new_memo, new_schedule, copy_memo, open_opms, opms_auto, act, drag_out, copy, open_web, hide, ime_refocus, update_state, update_check, update_install, update_later, update_page])
         .run(tauri::generate_context!())
         .expect("MagicKey 를 켜지 못했어요");
 }

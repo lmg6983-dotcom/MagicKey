@@ -444,10 +444,10 @@ function flash(ok, text) {
 
 // 창 높이를 내용에 맞춘다 (창 그림자 자리 10px 씩)
 let winHeight = 0;
-// 한글 조합 중(글자 하나를 다 치기 전)에는 창 크기를 바꾸지 않는다 — 조합 중에 창이 커지고 줄면 Windows 한글 입력기가
-//   커서 자리를 잃고 제 창(조합 창 · 도구 모음)을 화면 왼쪽 위에 띄워 타이핑을 가렸다. 결과는 바로 바꾸고, 크기는 조합이 끝나면
-//   한글은 음절이 바뀔 때마다 compositionend 바로 뒤에 다음 음절의 compositionstart 가 같은 차례에 온다 ('안' 확정 → '녀' 조합).
-//   그래서 compositionend 에서 맞춘 크기가 한 프레임 뒤에는 다시 조합 중에 들어갔다 — 바꾸기 직전(그 프레임)에 한 번 더 본다
+// 한글 조합 중(글자 하나를 다 치기 전)에는 창을 줄이지 않는다 — 조합 중에 창이 커졌다 줄었다 하면 Windows 한글 입력기가
+//   커서 자리를 잃고 제 창(조합 창 · 도구 모음)을 화면 왼쪽 위에 띄워 타이핑을 가렸다. 커지기는 바로 한다:
+//   한글은 음절이 바뀔 때마다 compositionend 바로 뒤에 다음 음절의 compositionstart 가 같은 차례에 와서 치는 동안 거의 늘 조합 중이다.
+//   커지기까지 미루면 이어 치는 동안 창이 처음 크기에 머물러 결과 목록이 잘렸다 (1.0.2 ~ 1.0.3)
 let composing = false;
 let fitLater = false;
 input.addEventListener('compositionstart', () => (composing = true));
@@ -455,24 +455,43 @@ input.addEventListener('compositionend', () => {
   composing = false;
   if (fitLater) fit();
 });
-// 조합을 끝내지 못하고 창이 숨거나 포커스를 잃으면 compositionend 가 오지 않을 수 있다 — 크기 맞추기가 영영 멈추지 않게
+// 조합을 끝내지 못하고 창이 숨거나 포커스를 잃으면 compositionend 가 오지 않을 수 있다 — 줄이기가 영영 멈추지 않게
 input.addEventListener('blur', () => {
   composing = false;
   if (fitLater) fit();
 });
+// 한글 입력기 되살리기: 창을 띄우는 도중 웹뷰로 포커스가 옮겨지면 WebView2 의 입력기 연결이 깨져, 한글을 쳐도 조합이 시작되지 않고
+//   조합 창이 입력칸과 떨어져 화면 왼쪽 위에 뜬다 (tauri-apps/wry#1908 — patches/wry 가 먼저 막는다). 입력기 키(keyCode 229)를 쳤는데
+//   조합 · 입력이 오지 않으면 포커스를 창에 돌렸다 다시 넣는다 (main.rs ime_refocus, 3초에 한 번까지). 메모킹 shim.js 와 같은 규칙
+let imeProbe = 0;
+let imeAlive = false;
+let imeHealed = 0;
+for (const t of ['compositionstart', 'beforeinput', 'input']) {
+  input.addEventListener(t, () => {
+    imeAlive = true;
+    clearTimeout(imeProbe);
+  });
+}
+input.addEventListener('keydown', (e) => {
+  if (e.keyCode !== 229 || e.isComposing) return;
+  imeAlive = false;
+  clearTimeout(imeProbe);
+  imeProbe = setTimeout(() => {
+    if (imeAlive || Date.now() - imeHealed < 3000) return;
+    imeHealed = Date.now();
+    invoke('ime_refocus').catch(() => {});
+  }, 150);
+});
+
 function fit() {
-  if (composing) {
-    fitLater = true;
-    return;
-  }
-  fitLater = false;
   requestAnimationFrame(() => {
-    if (composing) { // 그사이 다음 음절의 조합이 시작됐다 — 이번 조합이 끝나면
+    const h = Math.ceil(box.getBoundingClientRect().height) + 20;
+    if (h === winHeight) return;
+    if (composing && h < winHeight) { // 줄이기는 이번 조합이 끝나면 (바꾸기 직전 프레임에 다시 본다)
       fitLater = true;
       return;
     }
-    const h = Math.ceil(box.getBoundingClientRect().height) + 20;
-    if (h === winHeight) return;
+    fitLater = false;
     winHeight = h;
     win.setSize(new LogicalSize(680, h)).catch(() => {});
   });
