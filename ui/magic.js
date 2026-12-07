@@ -460,6 +460,29 @@ input.addEventListener('blur', () => {
   composing = false;
   if (fitLater) fit();
 });
+// 한글 입력기 되살리기: 창을 띄우는 도중 웹뷰로 포커스가 옮겨지면 WebView2 의 입력기 연결이 깨져, 한글을 쳐도 조합이 시작되지 않고
+//   조합 창이 입력칸과 떨어져 화면 왼쪽 위에 뜬다 (tauri-apps/wry#1908 — patches/wry 가 먼저 막는다). 입력기 키(keyCode 229)를 쳤는데
+//   조합 · 입력이 오지 않으면 포커스를 창에 돌렸다 다시 넣는다 (main.rs ime_refocus, 3초에 한 번까지). 메모킹 shim.js 와 같은 규칙
+let imeProbe = 0;
+let imeAlive = false;
+let imeHealed = 0;
+for (const t of ['compositionstart', 'beforeinput', 'input']) {
+  input.addEventListener(t, () => {
+    imeAlive = true;
+    clearTimeout(imeProbe);
+  });
+}
+input.addEventListener('keydown', (e) => {
+  if (e.keyCode !== 229 || e.isComposing) return;
+  imeAlive = false;
+  clearTimeout(imeProbe);
+  imeProbe = setTimeout(() => {
+    if (imeAlive || Date.now() - imeHealed < 3000) return;
+    imeHealed = Date.now();
+    invoke('ime_refocus').catch(() => {});
+  }, 150);
+});
+
 function fit() {
   requestAnimationFrame(() => {
     const h = Math.ceil(box.getBoundingClientRect().height) + 20;
