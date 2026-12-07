@@ -1019,6 +1019,7 @@ fn show_main(app: &AppHandle) {
     let Some(w) = app.get_webview_window("main") else { return };
     ACTIVE.store(false, Ordering::SeqCst);
     webview::showing(&w);
+    let was_front = w.is_visible().unwrap_or(false) && is_front(&w);
     let _ = w.show();
     #[cfg(windows)]
     {
@@ -1030,8 +1031,10 @@ fn show_main(app: &AppHandle) {
     let _ = w.set_focus();
     let front = is_front(&w);
     ACTIVE.store(front, Ordering::SeqCst);
-    // 창이 이미 앞에 있었으면 포커스가 웹뷰로 넘어가지 않을 수 있다 — 바로 글을 칠 수 있게 웹뷰에 준다
-    if cfg!(windows) && front {
+    // 창이 이미 앞에 있었으면 포커스가 웹뷰로 넘어가지 않을 수 있다 — 바로 글을 칠 수 있게 웹뷰에 준다.
+    //   방금 앞으로 가져온 창에는 하지 않는다: 활성화가 끝나기 전에 웹뷰로 포커스를 옮기면(MoveFocus) WebView2 의 입력기 연결이 깨져
+    //   한글 조합 창이 입력칸과 떨어져 화면 왼쪽 위에 떴다 (tauri-apps/wry#1908). 그때는 활성화가 보낸 WM_SETFOCUS 로 웹뷰가 받는다
+    if cfg!(windows) && front && was_front {
         let _ = AsRef::<tauri::Webview>::as_ref(&w).set_focus();
     }
     let _ = w.emit("magic:show", ());
