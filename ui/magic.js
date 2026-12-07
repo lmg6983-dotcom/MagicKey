@@ -444,10 +444,10 @@ function flash(ok, text) {
 
 // 창 높이를 내용에 맞춘다 (창 그림자 자리 10px 씩)
 let winHeight = 0;
-// 한글 조합 중(글자 하나를 다 치기 전)에는 창 크기를 바꾸지 않는다 — 조합 중에 창이 커지고 줄면 Windows 한글 입력기가
-//   커서 자리를 잃고 제 창(조합 창 · 도구 모음)을 화면 왼쪽 위에 띄워 타이핑을 가렸다. 결과는 바로 바꾸고, 크기는 조합이 끝나면
-//   한글은 음절이 바뀔 때마다 compositionend 바로 뒤에 다음 음절의 compositionstart 가 같은 차례에 온다 ('안' 확정 → '녀' 조합).
-//   그래서 compositionend 에서 맞춘 크기가 한 프레임 뒤에는 다시 조합 중에 들어갔다 — 바꾸기 직전(그 프레임)에 한 번 더 본다
+// 한글 조합 중(글자 하나를 다 치기 전)에는 창을 줄이지 않는다 — 조합 중에 창이 커졌다 줄었다 하면 Windows 한글 입력기가
+//   커서 자리를 잃고 제 창(조합 창 · 도구 모음)을 화면 왼쪽 위에 띄워 타이핑을 가렸다. 커지기는 바로 한다:
+//   한글은 음절이 바뀔 때마다 compositionend 바로 뒤에 다음 음절의 compositionstart 가 같은 차례에 와서 치는 동안 거의 늘 조합 중이다.
+//   커지기까지 미루면 이어 치는 동안 창이 처음 크기에 머물러 결과 목록이 잘렸다 (1.0.2 ~ 1.0.3)
 let composing = false;
 let fitLater = false;
 input.addEventListener('compositionstart', () => (composing = true));
@@ -455,24 +455,20 @@ input.addEventListener('compositionend', () => {
   composing = false;
   if (fitLater) fit();
 });
-// 조합을 끝내지 못하고 창이 숨거나 포커스를 잃으면 compositionend 가 오지 않을 수 있다 — 크기 맞추기가 영영 멈추지 않게
+// 조합을 끝내지 못하고 창이 숨거나 포커스를 잃으면 compositionend 가 오지 않을 수 있다 — 줄이기가 영영 멈추지 않게
 input.addEventListener('blur', () => {
   composing = false;
   if (fitLater) fit();
 });
 function fit() {
-  if (composing) {
-    fitLater = true;
-    return;
-  }
-  fitLater = false;
   requestAnimationFrame(() => {
-    if (composing) { // 그사이 다음 음절의 조합이 시작됐다 — 이번 조합이 끝나면
+    const h = Math.ceil(box.getBoundingClientRect().height) + 20;
+    if (h === winHeight) return;
+    if (composing && h < winHeight) { // 줄이기는 이번 조합이 끝나면 (바꾸기 직전 프레임에 다시 본다)
       fitLater = true;
       return;
     }
-    const h = Math.ceil(box.getBoundingClientRect().height) + 20;
-    if (h === winHeight) return;
+    fitLater = false;
     winHeight = h;
     win.setSize(new LogicalSize(680, h)).catch(() => {});
   });
